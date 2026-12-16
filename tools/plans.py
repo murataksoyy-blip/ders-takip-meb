@@ -258,7 +258,14 @@ def convert(cache):
     if len(plans) < 230 or len({p['subject'] for p in plans}) < 39 or sum(len(p['weeks']) for p in plans) < 7800:
         raise ValueError('Ders veya hafta eksik')
     print(len(plans), 'plans', len({p['subject'] for p in plans}), 'subjects', sum(len(p['weeks']) for p in plans), 'weeks')
-    calendar = [dict(date=d.isoformat(), until=(d+timedelta(days=4)).isoformat()) for d in mondays]
+    # A numbered week may be reserved for school events. Count only sheets
+    # with actual learning outcomes, as in the offline elective timetable.
+    coverage = Counter()
+    for plan in plans:
+        days = [date.fromisoformat(w['date']) for w in plan['weeks']]
+        coverage.update({d-timedelta(days=d.weekday()) for d in days})
+    calendar = [dict(date=d.isoformat(), until=(d+timedelta(days=4)).isoformat())
+                for d in mondays if coverage[d] >= len(plans)*.4]
     base = dict(year=f'{year} – {year+1}', holidays=sorted(d.isoformat() for d in closed),
                 plans=plans, texts=list(texts), teachingWeeks=calendar)
     if len(extra) < 11:
@@ -294,7 +301,7 @@ def publish(package, folder):
             raise ValueError(f'Eksik dersler: {missing}')
         if 'electiveGoals' in prior:
             def modules(data):
-                return Counter((g['subject'], g['grade'], g['level']) for g in data['electiveGoals'])
+                return Counter((g['subject'], g['grade'], g.get('level')) for g in data['electiveGoals'])
             lost = modules(prior) - modules(package)
             if lost:
                 raise ValueError(f'Eksilen seçmeli kazanımları kontrol edin: {lost}')
