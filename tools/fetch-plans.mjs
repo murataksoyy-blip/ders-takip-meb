@@ -34,7 +34,7 @@ for(const level of ['temel-egitim','ortaogretim']) {
 const dogm='https://dogm.meb.gov.tr'
 const list=(await get(`${dogm}/www/cerceve-yillik-planlar/icerik/2257`)).toString()
 const count=files.size
-for(const [,path,name] of list.matchAll(/href="(\/Programlar\/CerceveYillikPlan\/(?:DKAB|AihlMeslek|KuraniKerim|PeygamberimizinHayati|Arapca)\/(20\d\d-20\d\d[\w-]+\.xlsx))"/gi))
+for(const [,path,name] of list.matchAll(/href="(\/Programlar\/CerceveYillikPlan\/(?:DKAB|AihlMeslek|KuraniKerim|PeygamberimizinHayati|Arapca|TemelDiniBilgiler)\/(20\d\d-20\d\d[\w-]+\.xlsx))"/gi))
   if(name.startsWith(`${year}-${Number(year)+1}`)) files.set(name,dogm+path)
 if(count<30 || files.size-count<40) throw Error(`${year}: MEB arşivleri henüz tamamlanmadı`)
 const queue=[...files]

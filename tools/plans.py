@@ -213,16 +213,32 @@ def weekly_rows(rows, subject, grade, mondays, closed):
         yield start, end, '\n'.join(topics), '\n'.join(goals), hours[0] if len(hours) == 1 else ''
 
 
+def elective_book(file, book, sheet):
+    if sheet in ('MANTIK', 'Psikoloji'):
+        return ('Mantık' if sheet == 'MANTIK' else sheet, [11, 12],
+                'Anadolu Lisesi' if 'ANADOLU' in book else 'Sosyal Bilimler Lisesi')
+    if sheet.startswith('SBÇ '):
+        return 'Sosyal Bilim Çalışmaları', [9, 10, 11, 12], 'Sosyal Bilimler Lisesi · '+sheet
+    level = re.search(r'temeldinibilgiler_(ortaokul|ortao+gretim)([12])', file.name, re.I)
+    if level:
+        grades = [5, 6, 7, 8] if level[1].lower() == 'ortaokul' else [9, 10, 11, 12]
+        return 'Seçmeli Temel Dinî Bilgiler', grades, 'İslam '+level[2]
+
+
 def convert(cache):
     sources = json.loads((cache/'sources.json').read_text(encoding='utf8'))
     year = sources['year']
-    books = []
+    books, extra = [], []
     for file in sorted((cache/name for name in sources['files']), key=lambda f: (['.zip','.rar','.xlsx'].index(f.suffix), f.name.lower())):
         for book, sheet, rows in read_archive(file):
             heading = re.search(r'(20\d\d)\s*[-–]\s*20\d\d', rows[0][0])
-            if sheet.startswith(('MANTIK', 'Psikoloji', 'SBÇ')) or (heading and int(heading[1]) != year):
+            if heading and int(heading[1]) != year:
                 continue
-            books.append((file, book, sheet, rows))
+            elective = elective_book(file, book, sheet)
+            if elective:
+                extra.append((file, *elective, rows))
+            else:
+                books.append((file, book, sheet, rows))
     mondays = teaching_weeks(books, year)
     closed = {d for d in holidays.TR(years=[year, year+1]) if d.weekday() < 5 and d-timedelta(days=d.weekday()) in mondays}
     plans, texts = [], {}
@@ -242,7 +258,23 @@ def convert(cache):
     if len(plans) < 230 or len({p['subject'] for p in plans}) < 39 or sum(len(p['weeks']) for p in plans) < 7800:
         raise ValueError('Ders veya hafta eksik')
     print(len(plans), 'plans', len({p['subject'] for p in plans}), 'subjects', sum(len(p['weeks']) for p in plans), 'weeks')
-    return dict(year=f'{year} – {year+1}', holidays=sorted(d.isoformat() for d in closed), plans=plans, texts=list(texts))
+    calendar = [dict(date=d.isoformat(), until=(d+timedelta(days=4)).isoformat()) for d in mondays]
+    base = dict(year=f'{year} – {year+1}', holidays=sorted(d.isoformat() for d in closed),
+                plans=plans, texts=list(texts), teachingWeeks=calendar)
+    if len(extra) < 11:
+        raise ValueError('Seçmeli ders çalışma kitapları eksik')
+    plans, texts = [], {}
+    for file, subject, grades, variant, rows in extra:
+        weeks = [dict(date=start, until=end, topic=texts.setdefault(topic, len(texts)),
+                      goal=texts.setdefault(goal, len(texts)), hours=hours)
+                 for start, end, topic, goal, hours in weekly_rows(rows, subject, grades[0], mondays, closed)]
+        if len(weeks) < 25 or any(a['until'] >= b['date'] for a, b in zip(weeks, weeks[1:])):
+            raise ValueError(f'Eksik seçmeli planı: {subject} {variant}')
+        plans.append(dict(subject=subject, grades=grades, variant=variant, source=file.name, weeks=weeks))
+    for name, data in [('framework', base), ('electivePlans', dict(plans=plans, texts=list(texts)))]:
+        (cache/f'{name}.json').write_text(json.dumps(data, ensure_ascii=False), encoding='utf8')
+    subprocess.run(['node', str(Path(__file__).with_name('electives.mjs')), str(cache)], check=True)
+    return json.loads((cache/'complete.json').read_text(encoding='utf8'))
 
 
 def publish(package, folder):
@@ -260,12 +292,18 @@ def publish(package, folder):
         missing = courses(prior)-courses(package)
         if missing:
             raise ValueError(f'Eksik dersler: {missing}')
+        if 'electiveGoals' in prior:
+            def modules(data):
+                return Counter((g['subject'], g['grade'], g['level']) for g in data['electiveGoals'])
+            lost = modules(prior) - modules(package)
+            if lost:
+                raise ValueError(f'Eksilen seçmeli kazanımları kontrol edin: {lost}')
     raw = json.dumps(package, ensure_ascii=False, separators=(',', ':')).encode()
     digest = hashlib.sha256(raw).hexdigest()
     name = f'{year}-{digest[:16]}.json'
     (folder/name).write_bytes(raw)
     items = [item for item in items if item['year'] != year]
-    items.append(dict(year=year, file=name, sha256=digest))
+    items.append(dict(year=year, file=name, sha256=digest, electives=True))
     index.write_bytes(json.dumps(dict(years=items), indent=2).encode())
 
 
