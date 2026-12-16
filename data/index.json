@@ -2,8 +2,9 @@
   "years": [
     {
       "year": 2026,
-      "file": "2026-932db38409ed6801.json",
-      "sha256": "932db38409ed68016fcf3828c1a26093aa016eb76e3b429a16d9f4e58d55e660"
+      "file": "2026-6d021f080e47f342.json",
+      "sha256": "6d021f080e47f3427c5cbb467230ffe2f2e9134e2834798c34da412ec95b3b86",
+      "electives": true
     }
   ]
 }
