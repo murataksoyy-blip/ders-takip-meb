@@ -1,5 +1,7 @@
 # DersTakip · MEB çerçeve planları ve seçmeli dersler
 
+[2026–2027: Tüm seçmeli dersler, sınıflar ve kaynak türleri](data/secmeli-2026.md)
+
 Kaynaklar: [Temel eğitim](https://tymm.meb.gov.tr/taslak-cerceve-planlari/temel-egitim),
 [Ortaöğretim](https://tymm.meb.gov.tr/taslak-cerceve-planlari/ortaogretim),
 [Din Öğretimi](https://dogm.meb.gov.tr/www/cerceve-yillik-planlar/icerik/2257),
@@ -16,8 +18,8 @@ Seçmeli derslerde tarihli planlara öncelik verilir. Tarihsiz öğretim program
 ünite sürelerine göre o yılın öğretim haftalarına dağıtılır. **Otomatik dağılım**
 bir öneridir. 12. sınıf Seçmeli Tarih önerisi Antalya ÖDM 2024 tablosuna,
 İslam Kültür ve Medeniyeti 9–11 önerisi 12. sınıf planına dayanır.
-Adabımuaşeret kazanımları `tools/adabimuaseret.mjs` içinde kaynak PDF’den
-elle aktarılmıştır. Program adresleri, sınıf aralıkları ve PDF şablonları
+Adabımuaşeret süreleri ve kazanımları PDF’den, 11–12. sınıf seçmeli alan
+derslerinin kazanımları TYMM’den alınır. Program adresleri, sınıf aralıkları ve PDF şablonları
 değiştiğinde dönüştürücüyü kontrol edin.
 
 Windows, Node 24 ve Python 3.12 ile yerelde (her kontrol için boş `downloads` klasörü):

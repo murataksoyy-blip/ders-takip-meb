@@ -14,7 +14,10 @@ session = requests.Session()
 session.mount('https://', requests.adapters.HTTPAdapter(max_retries=Retry(
     total=3, backoff_factor=2, status_forcelist=[429,500,502,503,504])))
 logging.disable(logging.WARNING)
-history = 'https://antalyaodm.meb.gov.tr/meb_iys_dosyalar/2024_10/16134353_secmeli_tarih.pdf'
+direct = {
+    'tarih':'https://antalyaodm.meb.gov.tr/meb_iys_dosyalar/2024_10/16134353_secmeli_tarih.pdf',
+    'adab':'https://mufredat.meb.gov.tr/Dosyalar/2025429151252408-adab%C4%B1muaseret.pdf',
+}
 programs = []
 
 def pages(pid):
@@ -22,8 +25,8 @@ def pages(pid):
     if not path.exists():
         pdf = path.with_suffix('.pdf')
         if not pdf.exists():
-            url = history
-            if pid != 'tarih':
+            url = direct.get(pid)
+            if not url:
                 base = 'https://mufredat.meb.gov.tr/'
                 detail = session.get(f'{base}ProgramDetay.aspx?PID={pid}',timeout=30)
                 detail.raise_for_status()
@@ -74,6 +77,16 @@ def split(rows,names,hours,counts):
         result.append((topic,h,rows[start:start+c]))
         start += c
     return result
+
+adab = pages('adab')
+table = re.findall(r' (\d)\. ([A-ZİŞÜĞÇÖ ,]+ ADABIMUAŞERET) (\d+) (\d+) \d+',clean(adab[12]))
+assert len(table)==7 and sum(int(h) for _,_,_,h in table)==36
+rows = list(numbered('\n'.join(adab[14:]),2))
+for n,name,count,hours in table:
+    pairs = [(c,g) for c,g in rows if c.startswith(n+'.')]
+    assert len(pairs)==int(count)
+    topic = n+'. Ünite: '+' '.join('ve' if word=='VE' else title(word) for word in name.split())
+    add('adab','Adabımuaşeret',[(topic,int(hours),pairs)],topic)
 
 for pid,page,depth,subject,topics,hours,counts in [
     (1203,14,2,'Ortak Türk Tarihi','Dünya Tarihi Çerçevesinde Türk Dünyası|Hun İmparatorlukları ve Sonraki Türk Devletleri|Türk Kağanlıkları|İlk Türk İslam Devletleri|Türk-Moğol Devletleri|Türk Dünyası (XIII-XV. Yüzyıllar)|Türk Dünyasının Ortak Manevi ve Kültürel Mirasları',[10,12,12,12,8,12,6],[8,11,10,10,7,6,4]),

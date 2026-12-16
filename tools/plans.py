@@ -315,4 +315,7 @@ def publish(package, folder):
 
 
 if __name__ == '__main__':
-    publish(convert(Path(sys.argv[1])), Path(sys.argv[2]))
+    cache, folder = map(Path, sys.argv[1:3])
+    package = convert(cache)
+    publish(package, folder)
+    (folder/f"secmeli-{package['year'][:4]}.md").write_bytes((cache/'electives.md').read_bytes())

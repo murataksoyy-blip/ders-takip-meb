@@ -2,9 +2,9 @@
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { source, units } from './adabimuaseret.mjs'
+import { collectGoals } from './field-goals.mjs'
 import { buildSchedules } from './elective-schedules.mjs'
-import { electiveGrades } from '../src/electives.ts'
+import { electiveGrades, electives } from '../src/electives.ts'
 import { mergeElectives, validElectives } from '../src/electivePack.ts'
 
 const root=process.argv[2]
@@ -40,25 +40,34 @@ const slugs=[
     'iklim-cevre-ve-yenilikci-cozumler','islam-bilim-tarihi','mantik','matematik-uygulamalari','psikoloji',
     'sosyal-bilim-calismalari','sosyoloji','temel-matematik','turk-kultur-ve-medeniyet-tarihi'].map(s=>s+'-dersi')
 ]
-const queue=[...slugs]
+const fields=new Map(Object.entries({
+  'matematik-dersi':'Matematik','fizik-dersi':'Fizik','kimya-dersi':'Kimya','biyoloji-dersi':'Biyoloji',
+  'cografya-dersi':'Coğrafya','tarih-dersi':'Tarih','turk-dili-ve-edebiyati-dersi':'Türk Dili ve Edebiyatı'
+}))
+const queue=[...slugs,...fields.keys()]
 const collected=new Map()
 const topics=new Map()
 const clean=text=>text.replace(/<[^>]+>/g,'').replaceAll('&nbsp;',' ').replaceAll('&amp;','&')
   .replaceAll('&quot;','"').replace(/\s+/g,' ').normalize('NFC').trim()
 async function collect(slug){
   const program=await page('/ogretim-programlari/ders/'+slug)
-  const subject=slug==='sehrimiz-dersi'?'Şehrimiz':clean(program.match(/<title>(.+?) Öğretim/)[1])
+  const subject=fields.has(slug)?'Seçmeli '+fields.get(slug):slug==='sehrimiz-dersi'?'Şehrimiz':clean(program.match(/<title>(.+?) Öğretim/)[1])
     .replace(' Dersi','').replace('Yaşayan Dil ve','Yaşayan Diller ve')
   const grades=[...program.matchAll(/href="(\/ogretim-programlari\/[^/"]+\/\d+)"[^>]*class="sinif-card__link">[\s\S]*?class="sinif-card__title">([^<]+)/g)]
   if(!grades.length) throw Error(slug)
   const items=[]
   for(const [,path,title] of grades){
     const grade=Number(title.match(/\d+/)?.[0]||0)
+    if(fields.has(slug)&&grade<11) continue
     const list=await page(path)
     let level=''
     for(const [,label,url] of list.matchAll(/unite-duzey-group__title">([^<]+)|href="(\/[^/"]+\/unite\/\d+)"/g)){
       if(label){level=clean(label);continue}
       const unit=await page(url)
+      if(fields.has(slug)){
+        collectGoals(items,subject,grade,url,unit)
+        continue
+      }
       const topic=unit.match(/<title>.*?(?:Sınıf|Seçmeli Dersler) (.*?) Teması - /)?.[1]
       const hours=Number(unit.match(/Ders Saati\s*<\/div>\s*<div[^>]*>(\d+)<\/div>/i)?.[1])
       if(!topic) throw Error(`Ünite adı yok: ${url}`)
@@ -94,11 +103,6 @@ for(const {subject,grades,level,url,units} of programs){
     for(const [code,goal] of pairs) results.push({subject,grade:range.length===1?range[0]:0,grades:range,code,goal,url,level,unit})
   }
 }
-units.forEach(([name,hours,goals],i)=>{
-  const topic=`${i+1}. Ünite: ${name}`
-  topics.set(topic,{topic,hours})
-  goals.forEach((goal,j)=>results.push({subject:'Adabımuaşeret',grade:0,code:`${i+1}.${j+1}`,goal,url:source,level:topic}))
-})
 // Use only coded outcomes from the published Din Öğretimi workbooks.
 for(const {plans,texts} of [base,supplement]){
   for(const p of plans){
@@ -115,6 +119,11 @@ for(const {plans,texts} of [base,supplement]){
 }
 results.sort((a,b)=>a.subject.localeCompare(b.subject,'tr')||a.grade-b.grade)
 const schedules=buildSchedules(results,topics,base.teachingWeeks)
+// The field courses already have dated workbooks; only refresh their catalogue.
+const fieldGoals=[...fields.keys()].flatMap(slug=>collected.get(slug))
+if(fieldGoals.length<364||new Set(fieldGoals.map(g=>g.subject+':'+g.grade)).size<13)
+  throw Error('Seçmeli alan derslerinin kazanımları eksik.')
+results.push(...fieldGoals)
 for(const g of results) delete g.unit
 const data=mergeElectives(base,supplement,schedules)
 if(schedules.plans.length<200||!validElectives(data.plans,results,base.teachingWeeks,Number(base.year.slice(0,4))))
@@ -125,6 +134,26 @@ for(const p of data.plans){
   if(seen.has(id)||p.weeks.some(w=>!data.texts[w.goal]?.trim()||!data.texts[w.topic]?.trim())) throw Error(`Geçersiz plan: ${id}`)
   seen.add(id)
 }
-console.log(results.length,'çıktı',new Set(results.map(g=>g.subject)).size,'ders/modül',data.plans.length,'toplam plan')
+const coverage=electives.map(subject=>{
+  const grades=electiveGrades(subject)
+  const options=grades.map(grade=>{
+    const direct=data.plans.filter(p=>p.subject===subject&&p.grade===grade)
+    return direct.length?direct:data.plans.filter(p=>p.subject===subject.replace(/^Seçmeli /,'')&&p.grade===grade)
+  })
+  const coded=grades.filter(n=>results.some(g=>g.subject===subject&&(g.grade?g.grade===n:
+    g.grades?g.grades.includes(n):g.url.startsWith('/ortaokul-')||g.url.startsWith('/sehrimiz-')?n<=8:n>=9)))
+  const pool=!coded.length?'Plan ve modül metinleri':coded.length===grades.length?'Kodlu kazanımlar':'Kodlu kazanımlar ve plan metinleri'
+  const kinds=new Set(options.flat().map(p=>p.variant.startsWith('Otomatik dağılım')?'Öneri':'Tarihli plan'))
+  return `| ${subject} | ${grades.join(', ')} | ${[...kinds].sort().join(' / ')} | ${pool} |`
+})
+const pairs=electives.reduce((n,s)=>n+electiveGrades(s).length,0)
+if(coverage.length<87||pairs<291) throw Error('Seçmeli ders listesi eksik.')
+const summary=`${coverage.length} seçenek · ${pairs} ders–sınıf eşleşmesi · ${results.length} kodlu kazanım`
+console.log(summary,data.plans.length,'toplam plan')
+writeFileSync(join(root,'electives.md'),[
+  `# ${base.year} seçmeli dersleri`,'',summary,'',
+  'Öneri: Öğretim programından otomatik dağılım veya başka bir planın uyarlaması. Ayrı kod bulunmayan sınıflarda havuz, planın kazanım metinlerini gösterir.','',
+  '| Ders veya modül | Sınıflar | Haftalar | Kazanım havuzu |','|---|---|---|---|',...coverage,''
+].join('\n'))
 for(const [name,value] of Object.entries({electiveGoals:results,electiveSchedule:schedules,complete:{...data,electiveGoals:results}}))
   writeFileSync(join(root,name+'.json'),JSON.stringify(value))
